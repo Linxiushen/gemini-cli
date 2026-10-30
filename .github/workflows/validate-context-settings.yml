@@ -1,0 +1,82 @@
+name: Validate context settings candidate on Linux
+
+on:
+  push:
+    branches:
+      - validation/context-management-29985-linux-20261030
+
+permissions:
+  contents: read
+
+concurrency:
+  group: context-settings-candidate-linux-20261030
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preflight:
+    if: github.repository == 'Linxiushen/gemini-cli'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NO_COLOR: 'true'
+      GEMINI_CLI_TRUST_WORKSPACE: 'true'
+    steps:
+      - name: Check out exact contribution commit
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 0fe0ea9f58efc31d62dfd83c6012336a8dd75960
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up repository Node version
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+
+      - name: Record source and environment
+        run: |
+          mkdir -p "$RUNNER_TEMP/context-settings-validation"
+          test "$(git rev-parse HEAD)" = "0fe0ea9f58efc31d62dfd83c6012336a8dd75960"
+          git rev-parse HEAD > "$RUNNER_TEMP/context-settings-validation/source-head.txt"
+          git status --porcelain > "$RUNNER_TEMP/context-settings-validation/source-status-before.txt"
+          test ! -s "$RUNNER_TEMP/context-settings-validation/source-status-before.txt"
+          node --version
+          npm --version
+          python3 --version
+          sha256sum packages/cli/src/config/config.ts packages/cli/src/config/config.test.ts > "$RUNNER_TEMP/context-settings-validation/source-sha256-before.txt"
+
+      - name: Install upstream Linux sandbox prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bubblewrap
+          if sysctl kernel.apparmor_restrict_unprivileged_userns > /dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Run complete repository preflight
+        run: |
+          set -o pipefail
+          npm run preflight 2>&1 | tee "$RUNNER_TEMP/context-settings-validation/preflight.log"
+
+      - name: Record and verify source after validation
+        if: always()
+        run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/context-settings-validation/source-head-after.txt"
+          git diff --binary > "$RUNNER_TEMP/context-settings-validation/post-validation.diff"
+          git status --porcelain > "$RUNNER_TEMP/context-settings-validation/source-status-after.txt"
+          sha256sum packages/cli/src/config/config.ts packages/cli/src/config/config.test.ts > "$RUNNER_TEMP/context-settings-validation/source-sha256-after.txt"
+          diff -u "$RUNNER_TEMP/context-settings-validation/source-sha256-before.txt" "$RUNNER_TEMP/context-settings-validation/source-sha256-after.txt"
+          git diff --exit-code
+
+      - name: Preserve full validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: context-settings-linux-validation
+          path: ${{ runner.temp }}/context-settings-validation/
+          retention-days: 7
+          if-no-files-found: error
