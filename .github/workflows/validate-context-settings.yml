@@ -30,7 +30,7 @@ jobs:
         with:
           ref: 0fe0ea9f58efc31d62dfd83c6012336a8dd75960
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Set up repository Node version
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -41,6 +41,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/context-settings-validation"
           test "$(git rev-parse HEAD)" = "0fe0ea9f58efc31d62dfd83c6012336a8dd75960"
+          git rev-parse --verify HEAD^ > "$RUNNER_TEMP/context-settings-validation/source-parent.txt"
           git rev-parse HEAD > "$RUNNER_TEMP/context-settings-validation/source-head.txt"
           git status --porcelain > "$RUNNER_TEMP/context-settings-validation/source-status-before.txt"
           test ! -s "$RUNNER_TEMP/context-settings-validation/source-status-before.txt"
